@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+._*
+
+# Build outputs & signing keys
+build/
+*.app
+*.icns
+*.iconset/
+*.pem
+*.swdownload
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
