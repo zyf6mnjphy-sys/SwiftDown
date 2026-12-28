@@ -275,15 +275,34 @@ struct DeduplicationTests {
     static func icons() {
         _ = NSApplication.shared
         precondition(AppDelegate.hubStatus(for: [])["standalone"] as? Bool == true)
+        let delegate = AppDelegate()
+        let button = NSButton()
+        func render(_ speed: Double?, unread: Bool, dark: Bool) -> NSImage {
+            button.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            delegate.updateStatusButton(button, speed: speed, unread: unread)
+            precondition(button.toolTip == (unread ? "SwiftDown · 有已完成的下载" : "SwiftDown"))
+            return button.image!
+        }
+
+        // Snapshot notifications must not replace an unchanged image. AppKit tints the idle template.
+        let idle = render(nil, unread: false, dark: false)
+        precondition(render(nil, unread: false, dark: true) === idle)
+        let badge = render(nil, unread: true, dark: true)
+        precondition(badge !== idle && render(nil, unread: true, dark: true) === badge)
+        precondition(render(nil, unread: true, dark: false) !== badge)
+        let active = render(1024, unread: false, dark: false)
+        precondition(render(1025, unread: false, dark: false) === active)
+        precondition(render(2048, unread: false, dark: false) !== active)
+
         for dark in [true, false] {
             var expectedRed = NSColor.black
             NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
                 expectedRed = NSColor.systemRed.usingColorSpace(.sRGB)!
             }
             for speed: Double? in [nil, 0, 98765, 52_428_800] {
-                let plain = AppDelegate.statusImage(speed: speed, unread: false, isDark: dark)!
+                let plain = render(speed, unread: false, dark: dark)
                 for unread in [false, true] {
-                    let icon = AppDelegate.statusImage(speed: speed, unread: unread, isDark: dark)!
+                    let icon = render(speed, unread: unread, dark: dark)
                     precondition(icon.isTemplate == (speed == nil && !unread))
                     precondition(icon.size == plain.size && icon.size.height == 22)
                     precondition(speed == nil ? icon.size.width == 22 : icon.size.width >= 26)

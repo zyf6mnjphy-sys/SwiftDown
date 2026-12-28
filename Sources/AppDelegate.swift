@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hubBridge: ToolHubBridge?
     private var statusItem: NSStatusItem?
     private var appearanceObservation: NSKeyValueObservation?
+    private var displayedStatus: StatusDisplay?
     private let menuPanel = MenuBarPanelController()
     private var mainWindow: NSWindow?
     private var lastStatusAt = -Double.infinity
@@ -72,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let btn = statusItem?.button {
+            btn.title = ""
             btn.imagePosition = .imageLeading
             btn.action = #selector(togglePopover(_:))
             btn.target = self
@@ -84,14 +86,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateStatusBarTitle() {
         guard let btn = statusItem?.button else { return }
-        let unread = engine.hasUnreadCompletion
-        btn.title = ""
-        btn.toolTip = unread ? "SwiftDown · 有已完成的下载" : "SwiftDown"
-        btn.image = Self.statusImage(
-            speed: engine.activeCount > 0 ? engine.totalSpeedBytesPerSec : nil,
+        let speed = engine.activeCount > 0 ? engine.totalSpeedBytesPerSec : nil
+        updateStatusButton(btn, speed: speed, unread: engine.hasUnreadCompletion)
+    }
+
+    private struct StatusDisplay: Equatable {
+        let speedText: String?
+        let unread: Bool
+        let isDark: Bool
+    }
+
+    func updateStatusButton(_ button: NSButton, speed: Double?, unread: Bool) {
+        // AppKit temporarily changes effectiveAppearance while snapshotting a status item.
+        // Writing back the same content would trigger another snapshot and KVO callback.
+        let display = StatusDisplay(
+            speedText: speed.map(Self.compactSpeedText),
             unread: unread,
-            isDark: btn.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            isDark: (speed != nil || unread) && button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         )
+        guard display != displayedStatus, let image = Self.statusImage(display) else { return }
+        if displayedStatus?.unread != unread {
+            button.toolTip = unread ? "SwiftDown · 有已完成的下载" : "SwiftDown"
+        }
+        displayedStatus = display
+        button.image = image
     }
 
     private static func compactSpeedText(_ bps: Double) -> String {
@@ -102,15 +120,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return "\(max(0, Int(bps)))B"
     }
 
-    static func statusImage(speed: Double?, unread: Bool, isDark: Bool) -> NSImage? {
-        let active = speed != nil
+    private static func statusImage(_ display: StatusDisplay) -> NSImage? {
+        let active = display.speedText != nil
+        let unread = display.unread
+        let isDark = display.isDark
         let symbol = active ? "arrow.down.circle.fill" : "arrow.down.circle"
         guard let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "SwiftDown")?
             .withSymbolConfiguration(.init(pointSize: active ? 10.5 : 15, weight: active ? .semibold : .regular))
         else { return nil }
 
-        let color: NSColor = isDark && (active || unread) ? .white : .black
-        let text = speed.map { compactSpeedText($0) as NSString }
+        let color: NSColor = isDark ? .white : .black
+        let text = display.speedText as NSString?
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold),
             .foregroundColor: color.withAlphaComponent(0.95)
